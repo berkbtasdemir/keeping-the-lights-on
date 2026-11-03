@@ -138,3 +138,12 @@ error/
 .git/
 
 *.sh
+# data and training outputs (PowerGraph dataset is ~2.7GB)
+data.tar.gz
+code/dataset/*/
+!code/dataset/syn_utils/
+code/model/
+code/logs/
+code/results/
+code/mask/
+code/figures/

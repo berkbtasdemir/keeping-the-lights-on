@@ -118,6 +118,12 @@ def arg_parse():
         type=str,
         default="False",
     )
+    parser.add_argument(
+        "--sweep",
+        help="Run the full benchmark sweep (all grids, tasks, models and seeds) instead of a single run",
+        type=str,
+        default="False",
+    )
     # generalization capacity - test on unseen graphs
     parser.add_argument(
         "--unseen",
