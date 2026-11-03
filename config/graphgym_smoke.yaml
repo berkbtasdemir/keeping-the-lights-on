@@ -1,0 +1,28 @@
+# Environment verification only: tiny synthetic graphs, one CPU epoch.
+out_dir: runs/graphgym_smoke
+accelerator: cpu
+num_workers: 0
+seed: 0
+dataset:
+  task: graph
+  task_type: classification
+model:
+  type: gnn
+  loss_fun: cross_entropy
+  graph_pooling: mean
+gnn:
+  layer_type: gcnconv
+  layers_pre_mp: 1
+  layers_mp: 2
+  layers_post_mp: 1
+  dim_inner: 16
+  batchnorm: true
+  act: relu
+  stage_type: stack
+train:
+  batch_size: 8
+  enable_ckpt: false
+optim:
+  optimizer: adam
+  base_lr: 0.001
+  max_epoch: 1

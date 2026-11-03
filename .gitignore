@@ -138,3 +138,9 @@ error/
 .git/
 
 *.sh
+
+# Local data and experiment outputs
+/data/
+/model/
+/runs/
+/dataset_cascades.zip

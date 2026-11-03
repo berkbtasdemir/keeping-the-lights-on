@@ -10,25 +10,28 @@ With the InMemoryDatasets Class, we generate the GNN datasets for the UK, IEEE24
 
 ## Installation
 
-**Requirements**
+Use Python 3.11 in an isolated environment. The pinned setup was verified on Apple Silicon macOS with CPU: PyTorch 2.5.1, PyG 2.6.1, and Lightning 2.2.5. Linux/CUDA execution has not been verified here.
 
-- CPU or NVIDIA GPU, Linux, Python 3.7
-- PyTorch >= 1.5.0, other packages
-
-Load every additional packages:
-
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m pip check
+python scripts/check_environment.py
 ```
-pip install -r requirements.txt
-```
+
+The check runs one GraphGym training/validation/test epoch on small synthetic graphs and verifies finite losses and parameter updates. It writes `runs/graphgym_smoke/environment_check.json`. This verifies the environment for issue #4; it does not implement project models or reproduce PowerGraph baselines. See the [GraphGym documentation](https://pytorch-geometric.readthedocs.io/en/latest/advanced/graphgym.html).
 
 ## Prerequisites and data structure
 
-To reproduce the results presented in the paper, download the following compressed data from [here](https://figshare.com/articles/dataset/PowerGraph/22820534?file=46619158) (~2.7GB, when uncompressed):
+The cascading-failure dataset is available from the authors' [PowerGraph Figshare page](https://figshare.com/articles/dataset/PowerGraph/22820534) as `dataset_cascades.zip` (~58 MB compressed, ~2.7 GB uncompressed):
 
 ```bash
-wget -O data.tar.gz "https://figshare.com/ndownloader/files/46619158"
-tar -xf data.tar.gz
+curl -L --fail -o dataset_cascades.zip "https://ndownloader.figshare.com/files/50083479"
+unzip dataset_cascades.zip -d data
 ```
+
+An existing extracted local copy is at `../powergraph/dataset_cascades`. Dataset loading and processing are handled separately in issue #1.
 
 Each dataset folder contains the following files:
 
