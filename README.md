@@ -114,6 +114,14 @@ The lowest validation MSE selects the checkpoint; the held-out test split is eva
 
 The first full UK run (seed 0, settings above) completed on Apple Silicon CPU in 10.3 minutes including processing. Validation selected epoch 18; the 6,400-graph test split achieved R² **0.90594** and MSE **1.89683e-4** in the dataset-provided label scale. The training-mean comparator had MSE 2.01666e-3. Saved prediction labels were checked against the raw MATLAB labels. These are single-run results; a claim of improving published GNN benchmarks requires the team's matched baseline experiments.
 
+Remaining work for the proposal's baseline comparison:
+
+- Reproduce UK GNN baselines, especially the paper's strongest UK regression model (TransformerConv), with GCN/GAT/GINE as additional references. The constant predictor above is only a sanity comparator.
+- Use the same dataset version, corrected `data_v2.pt` processing, and split indices for each paired model comparison. For the current run, reuse `split_indices.pt` or regenerate its 85/5/10 split with seed 0. Fit normalization on training graphs only and align preprocessing across models so its benefit is not attributed solely to PNA.
+- Confirm the provided `dns_MW` label scale and any normalization/inverse transformation before comparing MSE with published numbers. Calculate MSE over all evaluation graphs and R² once over their combined targets/predictions; the inherited baseline runner's average of batch-level R² must be corrected for a valid comparison.
+- Start with matched 20-epoch experiments, then use comparable tuning budgets, validation-MSE checkpoint selection, and five paired seeds. For a paper-aligned comparison, account for its 50-epoch training and architecture search. Report mean and standard deviation, model size, and runtime alongside scores.
+- Choose further PNA settings or longer training using validation results, then evaluate the final selected experiments on held-out test data. Keep the current seed-0 result as an initial experiment, not evidence that every seed or an unseen operating-condition split will perform equally well.
+
 Each output directory contains `config.json` (settings and fitted statistics), `split_indices.pt`, `history.jsonl`, `best.pt`, `metrics.json`, and `test_predictions.csv`. Existing nonempty result directories are never overwritten. Choose a fresh `--out_dir` for another run. To reconstruct the trained model:
 
 ```python
