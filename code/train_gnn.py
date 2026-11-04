@@ -3,6 +3,7 @@ File to train the GNN model.
 """
 
 import os
+import sys
 from pathlib import Path
 import torch
 import shutil
@@ -547,6 +548,13 @@ def train_gnn(args, args_group):
 if __name__ == "__main__":
     parser, args = arg_parse()
     args = get_graph_size_args(args)
+
+    if not eval(args.sweep):
+        # single run with the settings given on the command line
+        args_group = create_args_group(parser, args)
+        print(f"Hidden_dim: {args.hidden_dim}, Num_layers: {args.num_layers}, model {args.model_name}, data {args.dataset_name}, task {args.datatype}, rnd_seed {args.seed} ")
+        train_gnn(args, args_group)
+        sys.exit()
 
     # for loop the training architecture for the number of layers and hidden dimensions
     rnd_seeds = [0, 100, 300, 700, 1000]

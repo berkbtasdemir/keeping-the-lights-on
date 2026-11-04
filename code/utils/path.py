@@ -3,7 +3,8 @@
 import os
 
 # CKPT_ROOT = "C:/Users/avarbella/Documents/GraphGym-master/GraphGym-master/graphframex-main/"
-CKPT_ROOT = "C:/Users/avarbella/Documents/01_GraphGym/PowerGraph-master/code/"
+# CKPT_ROOT = "C:/Users/avarbella/Documents/01_GraphGym/PowerGraph-master/code/"
+CKPT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))) + "/"
 DATA_DIR = CKPT_ROOT + "dataset/"
 MODEL_DIR = CKPT_ROOT + "model/"
 LOG_DIR = CKPT_ROOT + "logs/"
