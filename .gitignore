@@ -138,6 +138,12 @@ error/
 .git/
 
 *.sh
+# Local data and experiment outputs
+/data/
+/model/
+/runs/
+/dataset_cascades.zip
+
 # data and training outputs (PowerGraph dataset is ~2.7GB)
 data.tar.gz
 code/dataset/*/
