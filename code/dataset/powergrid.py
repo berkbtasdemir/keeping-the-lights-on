@@ -18,7 +18,8 @@ import numpy as np
 from utils.gen_utils import from_edge_index_to_adj, padded_datalist
 
 
-device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+# Raw processing/caches stay portable; training transfers batches to its device.
+device = torch.device('cpu')
 
 
 def index_edgeorder(edge_order):
@@ -45,7 +46,7 @@ class PowerGrid(InMemoryDataset):
         assert self.name in self.names.keys()
         super(PowerGrid, self).__init__(root, transform, pre_transform, pre_filter)
         print(self.processed_paths[0])
-        self.data, self.slices = torch.load(self.processed_paths[0]) 
+        self.data, self.slices = torch.load(self.processed_paths[0], map_location='cpu', weights_only=False)
 
     @property
     def raw_dir(self):
@@ -73,7 +74,8 @@ class PowerGrid(InMemoryDataset):
 
     @property
     def processed_file_names(self):
-        return 'data.pt'
+        # Do not reuse caches built with the old any-zero contingency check.
+        return 'data_v2.pt'
 
 	
 
@@ -137,7 +139,7 @@ class PowerGrid(InMemoryDataset):
                 e_mask[exp_mask[i][0].astype('int')-1] = 1
             # contigency lists, finds where do we have contigencies from the .mat edge feature matrices
             # ( if a line is part of the contigency list all egde features are set 0)
-            cont = [j for j in range(len(f)) if np.all(np.array(f[j])) == 0]
+            cont = torch.where((f == 0).all(dim=1))[0]
             e_mask_post = th_delete(e_mask, cont)
             e_mask_post = torch.cat((e_mask_post, e_mask_post), 0).to(device)
             # remove edge features of the associated line
