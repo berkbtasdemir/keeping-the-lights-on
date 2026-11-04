@@ -8,7 +8,7 @@ GNN models, How it is structured and types of GNN models: Transformer, GAT, GCN,
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from torch_geometric.nn import GCNConv, GATConv, NNConv, GINEConv, TransformerConv
+from torch_geometric.nn import GCNConv, GATConv, NNConv, GINEConv, TransformerConv, PNAConv
 from torch_geometric.data.batch import Batch
 from torch_geometric.nn.pool import global_mean_pool, global_add_pool, global_max_pool
 
@@ -20,6 +20,7 @@ def get_gnnNets(input_dim, output_dim, model_params, graph_regression):
         "gat",
         "gin",
         "transformer",
+        "pna",
     ]:
         GNNmodel = model_params["model_name"].upper()
         return eval(GNNmodel)(
@@ -27,7 +28,7 @@ def get_gnnNets(input_dim, output_dim, model_params, graph_regression):
         )
     else:
         raise ValueError(
-            f"GNN name should be gcn, gat, gin or transformer " f"and {model_params.gnn_name} is not defined."
+            f"GNN name should be gcn, gat, gin, transformer or pna; got {model_params['model_name']}."
         )
 
 
@@ -271,6 +272,55 @@ class GNN_basic(GNNBase):
 
     def get_pred_label(self, pred):
         return pred.argmax(dim=1)
+
+
+class PNA(GNN_basic):
+    """Edge-aware PNA with training-set feature statistics and degree scalers.
+
+    The shared graph pooling/head and forward interface match the other models.
+    Regression outputs are in the training target's standardized scale; the
+    experiment runner converts them back to the dataset-provided DNS scale.
+    """
+    def __init__(self, input_dim, output_dim, model_params, graph_regression):
+        if 'degree_histogram' not in model_params:
+            raise ValueError("PNA needs a training-set degree_histogram; use code/train_pna.py")
+        self.degree_histogram = torch.as_tensor(model_params['degree_histogram']).cpu()
+        super().__init__(input_dim, output_dim, model_params, graph_regression)
+        statistics = model_params.get('feature_statistics', {})
+        for prefix, size in [('node', input_dim), ('edge', self.edge_dim)]:
+            for suffix, default in [('mean', torch.zeros(size)), ('std', torch.ones(size))]:
+                value = torch.as_tensor(statistics.get(f'{prefix}_{suffix}', default), dtype=torch.float32)
+                if suffix == 'std':
+                    value = value.clamp_min(1e-8)
+                self.register_buffer(f'{prefix}_{suffix}', value)
+
+    def get_layers(self):
+        self.convs = nn.ModuleList()
+        current_dim = self.input_dim
+        for _ in range(self.num_layers):
+            self.convs.append(PNAConv(
+                current_dim, self.hidden_dim,
+                aggregators=['mean', 'std', 'max', 'min'],
+                scalers=['identity', 'amplification', 'attenuation'],
+                deg=self.degree_histogram, edge_dim=self.edge_dim, towers=1,
+            ))
+            current_dim = self.hidden_dim
+        pooled_dim = current_dim * 2 if self.readout == 'cat_max_sum' else current_dim
+        self.mlps = nn.Sequential(nn.Linear(pooled_dim, current_dim), nn.ReLU(),
+                                  nn.Linear(current_dim, self.output_dim))
+
+    def get_emb(self, *args, **kwargs):
+        x, edge_index, edge_attr, edge_weight, _ = self._argsparse(*args, **kwargs)
+        x = (x - self.node_mean) / self.node_std
+        edge_attr = (edge_attr - self.edge_mean) / self.edge_std
+        for layer in self.convs:
+            x = F.relu(layer(x, edge_index, edge_attr * edge_weight[:, None]))
+            x = F.dropout(x, self.dropout, training=self.training)
+        return x
+
+    def get_graph_rep(self, *args, **kwargs):
+        _, _, _, _, batch = self._argsparse(*args, **kwargs)
+        return self.readout_layer(self.get_emb(*args, **kwargs), batch)
 
 
 class GAT(GNN_basic):
