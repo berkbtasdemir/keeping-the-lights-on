@@ -190,7 +190,7 @@ def arg_parse():
     parser_model_params = parser.add_argument_group("model_params")
     parser_model_params.add_argument(
         "--model_name",
-        help="[gat, gcn, gin, transformer]. GCN can only be used for data with no or 1D edge features.",
+        help="[gat, gcn, gin, transformer, gps]. GCN can only be used for data with no or 1D edge features.",
         type=str,
     )
     parser_model_params.add_argument(
@@ -223,9 +223,15 @@ def arg_parse():
         "--readout", type=str, help="Readout type [mean, sum, max]."
     )
     parser_model_params.add_argument(
+        "--heads",
+        type=int,
+        default=4,
+        help="Number of global attention heads (GPS only); must divide hidden_dim.",
+    )
+    parser_model_params.add_argument(
         "--edge_dim",
         type=int,
-        help="Edge feature dimension (only for GAT, GIN and TRANSFORMER model).",
+        help="Edge feature dimension (only for GAT, GIN, TRANSFORMER and GPS model).",
     )
 
     # explainer parameters

@@ -1,5 +1,5 @@
 """
-GNN models, How it is structured and types of GNN models: Transformer, GAT, GCN, GIN
+GNN models, How it is structured and types of GNN models: Transformer, GAT, GCN, GIN, PNA, GPS
 
 """
 
@@ -8,7 +8,7 @@ GNN models, How it is structured and types of GNN models: Transformer, GAT, GCN,
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from torch_geometric.nn import GCNConv, GATConv, NNConv, GINEConv, TransformerConv, PNAConv
+from torch_geometric.nn import GCNConv, GATConv, NNConv, GINEConv, TransformerConv, PNAConv, GPSConv
 from torch_geometric.data.batch import Batch
 from torch_geometric.nn.pool import global_mean_pool, global_add_pool, global_max_pool
 
@@ -21,6 +21,7 @@ def get_gnnNets(input_dim, output_dim, model_params, graph_regression):
         "gin",
         "transformer",
         "pna",
+        "gps",
     ]:
         GNNmodel = model_params["model_name"].upper()
         return eval(GNNmodel)(
@@ -28,7 +29,7 @@ def get_gnnNets(input_dim, output_dim, model_params, graph_regression):
         )
     else:
         raise ValueError(
-            f"GNN name should be gcn, gat, gin, transformer or pna; got {model_params['model_name']}."
+            f"GNN name should be gcn, gat, gin, transformer, pna or gps; got {model_params['model_name']}."
         )
 
 
@@ -452,3 +453,69 @@ class TRANSFORMER(GNN_basic): #uppercase
         mlp_dim = current_dim*2 if self.readout=='cat_max_sum' else current_dim
         self.mlps = nn.Linear(mlp_dim, self.output_dim)
         return
+
+
+class GPS(GNN_basic):
+    """GPS graph transformer (Rampasek et al., 2022) built on PyG's GPSConv.
+
+    Each layer runs a local GINE message-passing step over the line features and
+    a global multi-head attention step over all buses of the same graph, then
+    combines them:  X_M = GINE(X, E, A),  X_T = Attn(X),  X' = MLP(X_M + X_T).
+    """
+
+    def __init__(self, input_dim, output_dim, model_params, graph_regression):
+        self.heads = model_params.get("heads") or 4
+        super().__init__(
+            input_dim,
+            output_dim,
+            model_params,
+            graph_regression,
+        )
+
+    def get_layers(self):
+        if self.hidden_dim % self.heads != 0:
+            raise ValueError(
+                f"GPS needs hidden_dim ({self.hidden_dim}) divisible by heads ({self.heads})."
+            )
+        # GPSConv keeps the channel count fixed, so project node features first
+        self.node_encoder = nn.Linear(self.input_dim, self.hidden_dim)
+        self.convs = nn.ModuleList()
+        for l in range(self.num_layers):
+            local_mp = GINEConv(
+                nn=nn.Sequential(
+                    nn.Linear(self.hidden_dim, self.hidden_dim),
+                    nn.ReLU(),
+                    nn.Linear(self.hidden_dim, self.hidden_dim),
+                ),
+                edge_dim=self.edge_dim,
+            )
+            self.convs.append(
+                GPSConv(
+                    self.hidden_dim,
+                    local_mp,
+                    heads=self.heads,
+                    dropout=self.dropout,
+                    attn_kwargs={"dropout": self.dropout},
+                )
+            )
+        # FC layers
+        mlp_dim = self.hidden_dim*2 if self.readout=='cat_max_sum' else self.hidden_dim
+        self.mlps = nn.Sequential(
+            nn.Linear(mlp_dim, mlp_dim),
+            nn.LeakyReLU(),
+            nn.Linear(mlp_dim, self.output_dim))
+        return
+
+    def get_emb(self, *args, **kwargs):
+        x, edge_index, edge_attr, edge_weight, batch = self._argsparse(*args, **kwargs)
+        x = self.node_encoder(x)
+        edge_attr = edge_attr.float() * edge_weight[:, None]
+        for layer in self.convs:
+            # GPSConv applies its own residuals, norms, dropout and MLP;
+            # `batch` keeps the global attention within each graph
+            x = layer(x, edge_index, batch, edge_attr=edge_attr)
+        return x
+
+    def get_graph_rep(self, *args, **kwargs):
+        _, _, _, _, batch = self._argsparse(*args, **kwargs)
+        return self.readout_layer(self.get_emb(*args, **kwargs), batch)
