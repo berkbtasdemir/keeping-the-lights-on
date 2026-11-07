@@ -560,7 +560,7 @@ if __name__ == "__main__":
     rnd_seeds = [0, 100, 300, 700, 1000]
     tasks = ['regression', 'binary', 'multiclass']
     powergrids = ['ieee24', 'uk', 'ieee39', 'ieee118']
-    models = ['gat', 'gcn', 'gin', 'transformer']
+    models = ['gat', 'gcn', 'gin', 'transformer', 'gps']
     for powergrid in powergrids:
         args.dataset_name = powergrid
         for task in tasks:

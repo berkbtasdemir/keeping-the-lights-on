@@ -56,7 +56,7 @@ We have created a graph dataset that models cascading failure events, which are 
 
 ## GNN Benchmarking
 
-To test the datasets with different GNN architectures: GCN, GINe, GAT and Transformer, run,
+To test the datasets with different GNN architectures: GCN, GINe, GAT, Transformer and GPS (GINE + global attention, via PyG `GPSConv`), run,
 
 ```
 python code/train_gnn.py
@@ -64,7 +64,9 @@ python code/train_gnn.py
 
 We have the main arguments to control namely
 
-**--model_name**: transformer / gin / gat/ gcn
+**--model_name**: transformer / gin / gat / gcn / gps
+
+**--heads**: number of global attention heads for `gps` (default 4, must divide `--hidden_dim`)
 
 **--datatype**: binary / multiclass / regression
 
