@@ -37,8 +37,12 @@ the cascade and reports the demand not served (DNS) and the lines that tripped (
 | UK | 29 | 99 | 49 | 64,000 |
 
 These counts match paper Table 1. The data has no bus coordinates, so the layout is Kamada-Kawai, not geographic.
-Parallel branches (the same bus pair appearing more than once in `blist.mat`) are drawn as separate arcs. The UK grid
-is mostly double circuits.
+A **parallel branch** is a second line (circuit) between the same two buses. It appears as a repeated bus pair in
+`blist.mat` and is drawn as a separate arc. Each circuit has its own features and can trip independently. Parallel
+branches are counted as extra circuits beyond the first, so:
+
+- **UK:** 99 branches over 50 bus pairs. 49 pairs are double circuits and 1 is single (50 + 49 = 99).
+- **IEEE-24:** 38 branches over 34 bus pairs. 4 are doubled: 15–21, 18–21, 19–20 and 20–23.
 
 ## Operating state — `figures/grid_operating_states.png`
 
@@ -46,6 +50,19 @@ is mostly double circuits.
 
 Graph 0 of each grid. Node colour = `P_net` (red = net injection/generation, blue = net load); edge width = |`P_ij`|
 from `Ef_nc.mat`.
+
+## One graph, step by step — `figures/cascade_stages_ieee24_21238.png`
+
+![cascade stages](../figures/cascade_stages_ieee24_21238.png)
+
+1. **Intact grid:** all 38 lines are in service. The features describe this operating state.
+2. **Initial outage:** lines 14 and 15 (bus 9–11 and bus 9–12) trip. The GNN input is the remaining 36 lines plus the
+   pre-outage node and edge features. The model never sees what happens next.
+3. **Cascade:** lines 10 → 13 → 6 → 1 trip in that order. These four lines are the explanation mask.
+4. **Final state:** with 6 lines out, the grid splits into two islands. Buses 2, 4, 6, 7, 8 and 9 are cut off from
+   the rest, and the demand that can no longer be served gives the DNS label (0.4164).
+
+Draw other graphs with `--stages ieee24:21238 uk:33355 ...`.
 
 ## Initial outages and explanation masks — `figures/explanation_masks_<grid>.png`
 
@@ -86,8 +103,9 @@ The shares match paper Table 3. Things to keep in mind:
   (§2.2, A.4: 3,416 / 154 / 11 / 2,236 explained graphs), but the loader sets `edge_mask` for every graph that has a
   cascade.
 - **Cascades are short.** The average number of tripped lines per Category A graph is about half of paper Table 6's
-  "avg no. cascading edges" (e.g. IEEE-24 1.2 vs 2.4). The paper most likely counts each undirected edge twice, in
-  both directions.
+  "avg no. cascading edges" (e.g. IEEE-24 1.2 vs 2.4). This is because the PyG loader
+  (`code/dataset/powergrid.py`) stores every line twice, once in each direction, so `edge_mask` counts each tripped
+  line twice.
 - **IEEE-118 has only 11 Category A graphs**, so explanation or cascade analysis on it is very data-poor.
 - **A DNS > 0 without a cascade (Category B)** means the initial outage alone (islanding or load shedding) caused the
   loss.
