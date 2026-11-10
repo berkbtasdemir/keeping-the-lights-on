@@ -153,3 +153,8 @@ code/logs/
 code/results/
 code/mask/
 code/figures/
+
+# macOS / local data
+.DS_Store
+/dataset/
+.venv*/

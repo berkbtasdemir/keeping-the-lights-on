@@ -263,7 +263,7 @@ class TrainModel(object):
                 self.optimizer = Adam(self.model.parameters(), **optimizer_params)
             
             lr_schedule = ReduceLROnPlateau(
-                self.optimizer, mode='max', factor=0.2, patience=10, verbose=True
+                self.optimizer, mode='max', factor=0.2, patience=10
             )
             
             self.model.to(self.device)
