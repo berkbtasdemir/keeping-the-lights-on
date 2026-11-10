@@ -38,7 +38,7 @@ import matplotlib.pyplot as plt
 import networkx as nx
 import numpy as np
 from matplotlib.colors import Normalize, TwoSlopeNorm
-from matplotlib.patches import FancyArrowPatch
+from matplotlib.patches import ConnectionPatch, FancyArrowPatch
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 GRIDS = ["ieee24", "ieee39", "ieee118", "uk"]
@@ -506,6 +506,104 @@ def plot_cascade_stages(grid, layout, out_dir, i):
     return path
 
 
+NODE_FEATURES = [
+    (r"$P_{\mathrm{net}}$", "net active power"),
+    (r"$S_{\mathrm{net}}$", "net apparent power"),
+    (r"$V$", "voltage magnitude"),
+]
+EDGE_FEATURES = [
+    (r"$P_{uv}$", "active power flow"),
+    (r"$Q_{uv}$", "reactive power flow"),
+    (r"$X_{uv}$", "line reactance"),
+    (r"$lr_{uv}$", "line rating"),
+]
+
+
+def draw_column_vectors(ax, x0, y_top, names, columns, row_labels, row_h=0.075, col_w=0.15):
+    """Draw one or more column vectors side by side with manual brackets and shared row labels (mathtext only)."""
+    n = len(columns[0])
+    height = n * row_h
+    for j, (name, values) in enumerate(zip(names, columns)):
+        cx = x0 + j * (col_w + 0.06)
+        ax.text(cx + col_w / 2, y_top + 0.035, name, ha="center", va="bottom", fontsize=12)
+        for i, val in enumerate(values):
+            ax.text(cx + col_w / 2, y_top - (i + 0.5) * row_h, f"${val:+.3f}$", ha="center", va="center", fontsize=10)
+        for side, sx in ((1, cx), (-1, cx + col_w)):  # [ and ]
+            ax.plot([sx + side * 0.012, sx, sx, sx + side * 0.012], [y_top, y_top, y_top - height, y_top - height],
+                    color="#3c4043", lw=1.1, solid_capstyle="butt")
+    lx = x0 + len(columns) * (col_w + 0.06) - 0.02
+    for i, (symbol, text) in enumerate(row_labels):
+        y = y_top - (i + 0.5) * row_h
+        ax.text(lx, y, symbol, ha="left", va="center", fontsize=10)
+        ax.text(lx + 0.11, y, text, ha="left", va="center", fontsize=8.5, color="#5f6368")
+
+
+def plot_feature_explainer(grid, layout, out_dir, graph_index=0):
+    """Zoom into one line of a real graph and spell out its node/edge feature vectors."""
+    x = grid.node_features[graph_index]
+    e = grid.edge_features_nc[graph_index]
+    pairs = [tuple(sorted(p)) for p in grid.edges]
+    single = [k for k, p in enumerate(pairs) if pairs.count(p) == 1]
+    k = max(single, key=lambda k: abs(e[k, 0]))  # single-circuit line with the largest |P_uv|
+    u, v = grid.edges[k]
+    bound = np.abs(x[:, 0]).max()
+    cmap, norm = plt.get_cmap("coolwarm"), TwoSlopeNorm(0, -bound, bound)
+
+    fig = plt.figure(figsize=(16, 5.6))
+    gs = fig.add_gridspec(1, 3, width_ratios=[1.0, 0.8, 1.35], wspace=0.05)
+    ax_grid, ax_zoom, ax_mat = (fig.add_subplot(gs[0, i]) for i in range(3))
+
+    # left: full grid with the focus line highlighted
+    colors = ["#c4c7c5"] * grid.num_edges
+    widths = [1.2] * grid.num_edges
+    colors[k], widths[k] = "#202124", 3.0
+    node_colors = ["#c4c7c5"] * grid.num_nodes
+    node_colors[u], node_colors[v] = cmap(norm(x[u, 0])), cmap(norm(x[v, 0]))
+    draw_grid(ax_grid, grid, layout, edge_colors=colors, edge_widths=widths, node_colors=node_colors)
+    pu, pv = np.asarray(layout[u]), np.asarray(layout[v])
+    pad = 0.09 * np.ptp(_layout_array(grid, layout), axis=0).max()
+    lo, hi = np.minimum(pu, pv) - pad, np.maximum(pu, pv) + pad
+    ax_grid.add_patch(plt.Rectangle(lo, *(hi - lo), fill=False, ec="#5f6368", lw=1, ls="--", zorder=8))
+
+    # middle: zoom on u -(u,v)- v
+    ax_zoom.set_xlim(-0.35, 1.35)
+    ax_zoom.set_ylim(-0.6, 1.0)
+    ax_zoom.set_aspect("equal")
+    ax_zoom.axis("off")
+    ax_zoom.add_patch(plt.Rectangle((-0.33, -0.05), 1.66, 0.75, fill=False, ec="#5f6368", lw=1, ls="--"))
+    ax_zoom.plot([0, 1], [0.35, 0.35], color="#202124", lw=3.0, zorder=1)
+    for px, n, name in ((0, u, "u"), (1, v, "v")):
+        ax_zoom.scatter(px, 0.35, s=1500, color=cmap(norm(x[n, 0])), edgecolors="white", linewidths=1.5, zorder=2)
+        ax_zoom.text(px, 0.35, f"${name}$", ha="center", va="center", fontsize=15, zorder=3)
+        ax_zoom.text(px, 0.12, f"bus {n + 1}", ha="center", va="top", fontsize=9, color="#5f6368")
+    ax_zoom.text(0.5, 0.42, r"$(u,v)$", ha="center", va="bottom", fontsize=12)
+    ax_zoom.text(0.5, 0.28, f"line {k + 1}", ha="center", va="top", fontsize=9, color="#5f6368")
+    for corner_grid, corner_zoom in (((lo[0], hi[1]), (-0.33, 0.70)), ((lo[0], lo[1]), (-0.33, -0.05))):
+        fig.add_artist(ConnectionPatch(corner_grid, corner_zoom, "data", "data", axesA=ax_grid, axesB=ax_zoom,
+                                       color="#9aa0a6", lw=0.8, ls="--"))
+    notation = "\n".join([
+        rf"$G = (V, E)$,   $|V| = {grid.num_nodes}$,   $|E| = {grid.num_edges}$",
+        r"$\mathbf{x}_v \in \mathbb{R}^{3}$,   $\mathbf{X} \in \mathbb{R}^{|V| \times 3}$",
+        r"$\mathbf{e}_{uv} \in \mathbb{R}^{4}$,   $\mathbf{E} \in \mathbb{R}^{|E| \times 4}$",
+        r"$y_G = \mathrm{DNS}$",
+    ])
+    ax_zoom.text(0.5, -0.22, notation, ha="center", va="top", fontsize=10.5, linespacing=1.7,
+                 bbox={"boxstyle": "round,pad=0.6", "fc": "#f8f9fa", "ec": "#dadce0"})
+
+    # right: feature vectors
+    ax_mat.set_xlim(0, 1)
+    ax_mat.set_ylim(0, 1)
+    ax_mat.axis("off")
+    draw_column_vectors(ax_mat, 0.04, 0.86, [r"$\mathbf{x}_u$", r"$\mathbf{x}_v$"], [x[u], x[v]], NODE_FEATURES)
+    draw_column_vectors(ax_mat, 0.04, 0.42, [r"$\mathbf{e}_{uv}$"], [e[k]], EDGE_FEATURES)
+
+    fig.suptitle(f"{GRID_TITLES[grid.name]} graph features", fontsize=12)
+    path = out_dir / f"graph_features_{grid.name}.png"
+    fig.savefig(path, dpi=200, bbox_inches="tight")
+    plt.close(fig)
+    return path
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--grids", nargs="+", default=GRIDS, choices=GRIDS)
@@ -539,6 +637,9 @@ def main():
 
     print(plot_topologies(grids, layouts, out_dir))
     print(plot_operating_states(grids, layouts, out_dir))
+    for grid in grids:
+        if grid.name == "ieee24":
+            print(plot_feature_explainer(grid, layouts[grid.name], out_dir))
     for spec in args.stages:
         name, index = spec.split(":")
         grid = next((g for g in grids if g.name == name), None)

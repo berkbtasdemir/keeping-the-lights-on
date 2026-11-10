@@ -115,3 +115,12 @@ The shares match paper Table 3. Things to keep in mind:
   verified per grid.
 - The normalization of node and edge features (which statistics were used, and whether `P_net` sign and scale are
   comparable across grids).
+
+## Node and edge features — `figures/graph_features_ieee24.png`
+
+![graph features](../figures/graph_features_ieee24.png)
+
+One line of IEEE-24 (graph 0) in close-up: the line with the largest active power flow among the single-circuit
+lines. The vectors show the real, normalized values that the GNN receives. Notation follows CS224W:
+$G = (V, E)$, node features $\mathbf{x}_v \in \mathbb{R}^3$ stacked into $\mathbf{X} \in \mathbb{R}^{|V| \times 3}$,
+edge features $\mathbf{e}_{uv} \in \mathbb{R}^4$, and one graph-level label $y_G$ (DNS).
