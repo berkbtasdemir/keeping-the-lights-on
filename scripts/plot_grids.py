@@ -23,7 +23,6 @@ import argparse
 import os
 import tempfile
 from collections import defaultdict
-from itertools import pairwise
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -251,7 +250,7 @@ def plot_topologies(grids, layouts, out_dir):
             f"{len(grid):,} graphs",
             fontsize=10,
         )
-    fig.suptitle("PowerGraph grid topologie", fontsize=11)
+    fig.suptitle("PowerGraph grid topologies", fontsize=11)
     fig.tight_layout()
     path = out_dir / "grid_topologies.png"
     fig.savefig(path, dpi=200)
@@ -334,7 +333,13 @@ def draw_order_badge(ax, grid, layout, k, step, color):
         ha="center",
         va="center",
         zorder=7,
-        bbox=dict(boxstyle="circle,pad=0.15", fc="white", ec=color, lw=1, alpha=0.6 if small else 0.85),
+        bbox=dict(
+            boxstyle="circle,pad=0.15",
+            fc="white",
+            ec=color,
+            lw=1,
+            alpha=0.6 if small else 0.85,
+        ),
     )
 
 
@@ -363,51 +368,62 @@ def plot_cascade_stages(grid, layout, out_dir, i):
     removed = set(outage) | set(cascade)
     remaining = nx.MultiGraph()
     remaining.add_nodes_from(range(grid.num_nodes))
-    remaining.add_edges_from(tuple(e) for k, e in enumerate(grid.edges) if k not in removed)
+    remaining.add_edges_from(
+        tuple(e) for k, e in enumerate(grid.edges) if k not in removed
+    )
     islands = sorted(nx.connected_components(remaining), key=len, reverse=True)
     island_colors = ["#1a73e8", "#e37400", "#188038", "#9334e6", "#d01884", "#5f6368"]
     node_island = np.zeros(grid.num_nodes, dtype=int)
     for j, comp in enumerate(islands):
         node_island[list(comp)] = j
-    node_colors_final = [island_colors[min(j, len(island_colors) - 1)] for j in node_island]
+    node_colors_final = [
+        island_colors[min(j, len(island_colors) - 1)] for j in node_island
+    ]
 
     fmt = lambda ks: ", ".join(str(k + 1) for k in ks)
     in_service = grid.num_edges - len(outage)
     titles = [
-        (f"① Intact grid\n{grid.num_edges} lines in service (pre-outage operating state)"),
-        (f"② Initial outage: line{'s' if len(outage) > 1 else ''} {fmt(outage)} trip\n"
-        f"GNN input = remaining {in_service} lines + their pre-outage features"),
-        (f"③ Cascade: {' → '.join(str(k + 1) for k in cascade) or 'none'}\n"
-        f"numbered in failure order (explanation mask = 1)"),
-        (f"④ Final state: {len(removed)} lines out, {len(islands)} island{'s' if len(islands) > 1 else ''}\n"
-        f"DNS = {grid.dns[i]:.4g} (label) · Category {CATEGORIES[grid.category[i]]}"),
+        (
+            f"① Original grid\n{grid.num_edges} lines in service (pre-outage operating state)"
+        ),
+        (f"② Initial outage\nline{'s' if len(outage) > 1 else ''} {fmt(outage)} trip"),
+        (f"③ Cascade\n{' → '.join(str(k + 1) for k in cascade) or 'none'}\n"),
+        (
+            f"④ Final state\nLines out = {len(removed)}, DNS = {grid.dns[i]:.4g}, Category = {CATEGORIES[grid.category[i]]}"
+        ),
     ]
     fig, axes = plt.subplots(1, 4, figsize=(17.6, 5.2))
     for stage, (ax, title) in enumerate(zip(axes, titles), start=1):
         colors, widths, styles, zorders = edge_style(stage)
         draw_grid(
-            ax, grid, layout, edge_colors=colors, edge_widths=widths, edge_styles=styles, zorders=zorders,
+            ax,
+            grid,
+            layout,
+            edge_colors=colors,
+            edge_widths=widths,
+            edge_styles=styles,
+            zorders=zorders,
             node_colors=node_colors_final if stage == 4 else "#5f6368",
         )
         if stage == 3:
             for step, k in enumerate(cascade, start=1):
-                draw_order_badge(ax, grid, layout, k, step, order_cmap(order_norm(step)))
+                draw_order_badge(
+                    ax, grid, layout, k, step, order_cmap(order_norm(step))
+                )
         ax.set_title(title, fontsize=9)
     for j, comp in enumerate(islands[:2] if len(islands) > 1 else []):
         axes[3].text(
-            0.5, -0.02 - 0.05 * j, f"island {j + 1}: buses {', '.join(str(n + 1) for n in sorted(comp))}",
-            transform=axes[3].transAxes, ha="center", va="top", fontsize=7, color=island_colors[j],
-        )
-    for a, b in pairwise(axes):  # arrows between panels
-        fig.add_artist(
-            FancyArrowPatch(
-                (a.get_position().x1, 0.5), (b.get_position().x0, 0.5), transform=fig.transFigure,
-                arrowstyle="-|>", mutation_scale=14, color="#5f6368",
-            )
+            0.5,
+            -0.02 - 0.05 * j,
+            f"island {j + 1}: buses {', '.join(str(n + 1) for n in sorted(comp))}",
+            transform=axes[3].transAxes,
+            ha="center",
+            va="top",
+            fontsize=7,
+            color=island_colors[j],
         )
     fig.suptitle(
-        f"{GRID_TITLES[grid.name]} graph {i}: from initial outage to cascading failure "
-        f"(edge numbers = blist rows; dotted = out of service)",
+        f"{GRID_TITLES[grid.name]} graph {i}",
         fontsize=11,
     )
     fig.tight_layout(rect=(0, 0.04, 1, 1), w_pad=3)
@@ -502,7 +518,10 @@ def main():
         "--seed", type=int, default=0, help="seed for picking example graphs"
     )
     parser.add_argument(
-        "--stages", nargs="*", default=["ieee24:21238"], metavar="GRID:INDEX",
+        "--stages",
+        nargs="*",
+        default=["ieee24:21238"],
+        metavar="GRID:INDEX",
         help="graphs to draw as a 4-stage outage→cascade figure",
     )
     args = parser.parse_args()
