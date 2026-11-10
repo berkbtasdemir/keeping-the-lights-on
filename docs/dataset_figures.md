@@ -64,21 +64,19 @@ from `Ef_nc.mat`.
 
 Draw other graphs with `--stages ieee24:21238 uk:33355 ...`.
 
-## Initial outages and explanation masks — `figures/explanation_masks_<grid>.png`
+## Initial outages and explanation masks
 
-![IEEE-24 explanation masks](../figures/explanation_masks_ieee24.png)
-![UK explanation masks](../figures/explanation_masks_uk.png)
-
-Also: [IEEE-39](../figures/explanation_masks_ieee39.png), [IEEE-118](../figures/explanation_masks_ieee118.png).
-The first three panels are the Category A graphs with the longest cascades. The last panel is a contrast example:
-Category C, a cascade with no lost demand.
+How to read the colours in the stage figure above:
 
 - **Red dashed:** the initial outage. These lines are removed from `edge_index` and `edge_attr` by the loader. They
   are identified as the rows of `Ef.mat` that are all zero (the contingency fix from PR #13).
 - **Coloured with numbered badges:** the cascading edges from `exp.mat`. These are the edges whose **explanation mask
   is 1** in the PyG `Data.edge_mask`. The array stores the edges **in failure order**, so the badge shows the step at
   which each line tripped (paper A.5). This is what makes temporal reconstruction possible.
-- **Grey:** lines that stay in service (mask 0).
+- **Grey dotted:** lines out of service after they trip.
+- **Grey solid:** lines that stay in service (mask 0).
+- Lines that would pass through another bus in the layout are drawn bent around it, so every line visibly ends at its
+  own two buses.
 
 ### How categories, DNS and masks relate
 

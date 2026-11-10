@@ -38,7 +38,6 @@ import matplotlib.pyplot as plt
 import networkx as nx
 import numpy as np
 from matplotlib.colors import Normalize, TwoSlopeNorm
-from matplotlib.lines import Line2D
 from matplotlib.patches import FancyArrowPatch
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -148,7 +147,115 @@ def grid_layout(grid):
     graph = nx.Graph()
     graph.add_nodes_from(range(grid.num_nodes))
     graph.add_edges_from(map(tuple, grid.edges))
-    return nx.kamada_kawai_layout(graph)
+    pos = nx.kamada_kawai_layout(graph)
+    return separate_buses(pos, min_dist=2.5 * overlap_threshold(grid))
+
+
+def separate_buses(pos, min_dist, iterations=200):
+    """Deterministically push apart buses closer than ``min_dist`` (fraction of layout extent),
+    so no two bus markers overlap and every edge can be routed clear of other buses."""
+    nodes = sorted(pos)
+    xy = np.array([pos[n] for n in nodes], dtype=float)
+    target = min_dist * np.ptp(xy, axis=0).max()
+    for _ in range(iterations):
+        diff = xy[:, None, :] - xy[None, :, :]
+        dist = np.linalg.norm(diff, axis=2) + np.eye(len(xy))
+        overlap = np.clip(target - dist, 0, None)
+        np.fill_diagonal(overlap, 0)
+        if not overlap.any():
+            break
+        xy += 0.5 * (overlap[:, :, None] * diff / dist[:, :, None]).sum(axis=1)
+    return {n: xy[i] for i, n in enumerate(nodes)}
+
+
+# min distance (fraction of layout extent) between a drawn edge and a non-endpoint bus:
+# about one bus-marker radius at the figure sizes used; smaller for large grids (smaller markers, see draw_grid)
+OVERLAP_THRESHOLD = 0.04
+
+
+def overlap_threshold(grid):
+    return OVERLAP_THRESHOLD if grid.num_nodes <= 40 else OVERLAP_THRESHOLD / 4
+
+
+_CURVATURE_CACHE = {}
+
+
+def _layout_array(grid, pos):
+    return np.array([pos[n] for n in range(grid.num_nodes)], dtype=float)
+
+
+def curve_points(a, b, rad, n=41):
+    """Points on matplotlib's ``arc3,rad=rad`` curve from a to b (quadratic Bezier).
+
+    arc3 places the control point at mid + rad * (dy, -dx); this is exact in data coordinates
+    because every axis uses ``set_aspect("equal")``.
+    """
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    d = b - a
+    control = (a + b) / 2 + rad * np.array([d[1], -d[0]])
+    t = np.linspace(0, 1, n)[:, None]
+    return (1 - t) ** 2 * a + 2 * (1 - t) * t * control + t**2 * b
+
+
+def _clearance(points, xy, endpoints, scale):
+    """Smallest distance from a sampled curve to any bus other than its endpoints."""
+    others = np.delete(xy, list(endpoints), axis=0)
+    return (
+        np.min(np.linalg.norm(points[:, None, :] - others[None, :, :], axis=2)) / scale
+    )
+
+
+def edge_curvatures(grid, pos):
+    """One arc3 ``rad`` per edge: spread parallel circuits apart and bend any edge that would
+    otherwise pass through (and visually connect to) a bus that is not one of its endpoints."""
+    key = (grid.name, id(pos))
+    if key in _CURVATURE_CACHE:
+        return _CURVATURE_CACHE[key]
+    xy = _layout_array(grid, pos)
+    scale = np.ptp(xy, axis=0).max()
+    threshold = overlap_threshold(grid)
+    parallel = defaultdict(list)
+    for k, (u, v) in enumerate(grid.edges):
+        parallel[tuple(sorted((u, v)))].append(k)
+    rads = np.zeros(grid.num_edges)
+    for ks in parallel.values():
+        for j, k in enumerate(ks):
+            rads[k] = 0.0 if len(ks) == 1 else 0.25 * (j - (len(ks) - 1) / 2)
+    for k, (u, v) in enumerate(grid.edges):
+        base = rads[k]
+        if _clearance(curve_points(xy[u], xy[v], base), xy, (u, v), scale) >= threshold:
+            continue
+        candidates = [
+            base + s * r for r in (0.15, 0.25, 0.35, 0.5, 0.7) for s in (1, -1)
+        ]
+        clearances = [
+            _clearance(curve_points(xy[u], xy[v], r), xy, (u, v), scale)
+            for r in candidates
+        ]
+        ok = [r for r, c in zip(candidates, clearances) if c >= threshold]
+        rads[k] = ok[0] if ok else candidates[int(np.argmax(clearances))]
+    _CURVATURE_CACHE[key] = rads
+    return rads
+
+
+def check_layout(grid, pos):
+    """Return (#edges bent to avoid buses, #edges still passing through a non-endpoint bus)."""
+    xy = _layout_array(grid, pos)
+    scale = np.ptp(xy, axis=0).max()
+    rads = edge_curvatures(grid, pos)
+    is_parallel = np.array(
+        [
+            sum(tuple(sorted(e)) == tuple(sorted(f)) for f in grid.edges) > 1
+            for e in grid.edges
+        ]
+    )
+    bent = int(np.sum((rads != 0) & ~is_parallel))
+    overlaps = sum(
+        _clearance(curve_points(xy[u], xy[v], rads[k]), xy, (u, v), scale)
+        < overlap_threshold(grid)
+        for k, (u, v) in enumerate(grid.edges)
+    )
+    return bent, int(overlaps)
 
 
 def draw_grid(
@@ -180,27 +287,22 @@ def draw_grid(
         per_edge(edge_styles),
         per_edge(zorders if zorders is not None else 1),
     )
-    parallel = defaultdict(list)
-    for k, (u, v) in enumerate(grid.edges):
-        parallel[tuple(sorted((u, v)))].append(k)
-    for (u, v), ks in parallel.items():
-        for j, k in enumerate(ks):
-            rad = 0.0 if len(ks) == 1 else 0.25 * (j - (len(ks) - 1) / 2)
-            a, b = grid.edges[k]
-            ax.add_patch(
-                FancyArrowPatch(
-                    pos[a],
-                    pos[b],
-                    arrowstyle="-",
-                    connectionstyle=f"arc3,rad={rad}",
-                    color=edge_colors[k],
-                    linewidth=edge_widths[k],
-                    linestyle=edge_styles[k],
-                    zorder=zorders[k],
-                    shrinkA=0,
-                    shrinkB=0,
-                )
+    rads = edge_curvatures(grid, pos)
+    for k, (a, b) in enumerate(grid.edges):
+        ax.add_patch(
+            FancyArrowPatch(
+                pos[a],
+                pos[b],
+                arrowstyle="-",
+                connectionstyle=f"arc3,rad={rads[k]}",
+                color=edge_colors[k],
+                linewidth=edge_widths[k],
+                linestyle=edge_styles[k],
+                zorder=zorders[k],
+                shrinkA=0,
+                shrinkB=0,
             )
+        )
     if node_size is None:
         node_size = 140 if grid.num_nodes <= 40 else 40
     xy = np.array([pos[n] for n in range(grid.num_nodes)])
@@ -279,11 +381,10 @@ def plot_operating_states(grids, layouts, out_dir, graph_index=0):
         )
         ax.set_title(f"{GRID_TITLES[grid.name]} (graph {graph_index})", fontsize=10)
         cb = fig.colorbar(sc, ax=ax, orientation="horizontal", fraction=0.05, pad=0.02)
-        cb.set_label("P_net (normalized)", fontsize=8)
+        cb.set_label(r"$P_{\mathrm{net}}$", fontsize=9)
         cb.ax.tick_params(labelsize=7)
     fig.suptitle(
-        "Pre-outage operating state: node colour = net active power P_net (gen − load),\n"
-        "edge width = |active power flow P_ij| (Ef_nc, normalized units as provided)",
+        "Pre-outage operating state",
         fontsize=11,
     )
     fig.tight_layout()
@@ -293,37 +394,11 @@ def plot_operating_states(grids, layouts, out_dir, graph_index=0):
     return path
 
 
-def ordinal(n):
-    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
-
-
-def pick_examples(grid, rng, n_cascade=3):
-    """Pick Category A graphs with the longest cascades (ties broken randomly) + one contrast graph."""
-    cat_a = np.where(grid.category == 0)[0]
-    lengths = np.array([len(grid.explanations[i]) for i in cat_a])
-    order = np.lexsort((rng.random(len(cat_a)), -lengths))
-    chosen = []
-    for i in cat_a[order]:  # prefer distinct cascade sets for variety
-        if all(set(grid.explanations[i]) != set(grid.explanations[j]) for j in chosen):
-            chosen.append(int(i))
-        if len(chosen) == n_cascade:
-            break
-    for contrast_cat in (
-        2,
-        1,
-        3,
-    ):  # C (cascade, no DNS) is most instructive, then B, then D
-        pool = np.where(grid.category == contrast_cat)[0]
-        if len(pool):
-            chosen.append(int(rng.choice(pool)))
-            break
-    return chosen
-
-
 def draw_order_badge(ax, grid, layout, k, step, color):
     """Failure-order number at the midpoint of edge k."""
     u, v = grid.edges[k]
-    mid = (np.asarray(layout[u]) + np.asarray(layout[v])) / 2
+    rad = edge_curvatures(grid, layout)[k]
+    mid = curve_points(layout[u], layout[v], rad, n=3)[1]  # midpoint of the drawn curve
     small = grid.num_nodes > 40
     ax.text(
         *mid,
@@ -348,14 +423,14 @@ def plot_cascade_stages(grid, layout, out_dir, i):
     outage, cascade = grid.outage_edges(i), grid.cascade_edges(i)
     order_cmap = plt.get_cmap("plasma_r")
     order_norm = Normalize(1, max(len(cascade), 2))
-    ghost = ("#dadce0", 0.9, (0, (1, 2)), 0)  # removed line: faint dotted
     normal = ("#9aa0a6", 1.4, "solid", 1)
+    ghost = ("#bdc1c6", 1.0, (0, (1, 2)), 0)  # out of service: grey dotted
 
     def edge_style(stage):
         style = [normal] * grid.num_edges
         if stage == 1:
             return [list(t) for t in zip(*style)]
-        for k in outage:
+        for k in outage:  # dashed red when it trips, grey dotted once out of service
             style[k] = ("#d93025", 2.6, (0, (3, 2)), 3) if stage == 2 else ghost
         for step, k in enumerate(cascade, start=1):
             if stage == 3:
@@ -383,13 +458,11 @@ def plot_cascade_stages(grid, layout, out_dir, i):
     fmt = lambda ks: ", ".join(str(k + 1) for k in ks)
     in_service = grid.num_edges - len(outage)
     titles = [
-        (
-            f"① Original grid\n{grid.num_edges} lines in service (pre-outage operating state)"
-        ),
-        (f"② Initial outage\nline{'s' if len(outage) > 1 else ''} {fmt(outage)} trip"),
+        (f"① Original grid\n{grid.num_edges} lines in service"),
+        (f"② Initial outage\n{len(outage)} line{'s' if len(outage) > 1 else ''} trip"),
         (f"③ Cascade\n{' → '.join(str(k + 1) for k in cascade) or 'none'}\n"),
         (
-            f"④ Final state\nLines out = {len(removed)}, DNS = {grid.dns[i]:.4g}, Category = {CATEGORIES[grid.category[i]]}"
+            f"④ Final state\nDNS = {grid.dns[i]:.4g}, Category = {CATEGORIES[grid.category[i]]}"
         ),
     ]
     fig, axes = plt.subplots(1, 4, figsize=(17.6, 5.2))
@@ -433,90 +506,11 @@ def plot_cascade_stages(grid, layout, out_dir, i):
     return path
 
 
-def plot_explanations(grid, layout, out_dir, rng):
-    examples = pick_examples(grid, rng)
-    fig, axes = plt.subplots(1, len(examples), figsize=(4.4 * len(examples), 5.0))
-    axes = np.atleast_1d(axes)
-    max_len = max(max(len(grid.explanations[i]) for i in examples), 1)
-    order_cmap = plt.get_cmap("plasma_r")
-    order_norm = Normalize(1, max(max_len, 2))
-    for ax, i in zip(axes, examples):
-        colors = ["#dadce0"] * grid.num_edges
-        widths = [1.0] * grid.num_edges
-        styles = ["solid"] * grid.num_edges
-        zorders = [1] * grid.num_edges
-        outage = grid.outage_edges(i)
-        cascade = grid.cascade_edges(i)
-        for k in outage:
-            colors[k], widths[k], styles[k], zorders[k] = "#d93025", 2.4, (0, (3, 2)), 3
-        for step, k in enumerate(cascade, start=1):
-            colors[k], widths[k], zorders[k] = order_cmap(order_norm(step)), 3.2, 4
-        draw_grid(
-            ax,
-            grid,
-            layout,
-            edge_colors=colors,
-            edge_widths=widths,
-            edge_styles=styles,
-            zorders=zorders,
-            node_colors="#5f6368",
-        )
-        for step, k in enumerate(cascade, start=1):
-            draw_order_badge(ax, grid, layout, k, step, order_cmap(order_norm(step)))
-        cat = CATEGORIES[grid.category[i]]
-        ax.set_title(
-            f"graph {i} · Category {cat} ({CATEGORY_TEXT[cat]})\n"
-            f"DNS = {grid.dns[i]:.4g} · initial outage: {', '.join(str(k + 1) for k in outage)}\n"
-            f"cascade (in order): {', '.join(str(k + 1) for k in cascade) or '—'}",
-            fontsize=8.5,
-        )
-    handles = [
-        Line2D(
-            [],
-            [],
-            color="#d93025",
-            lw=2.4,
-            ls=(0, (3, 2)),
-            label="initial outage (removed from graph)",
-        ),
-        Line2D(
-            [],
-            [],
-            color=order_cmap(order_norm(1)),
-            lw=3.2,
-            label="cascading edge, failed 1st (explanation mask = 1)",
-        ),
-        Line2D(
-            [],
-            [],
-            color=order_cmap(order_norm(max_len)),
-            lw=3.2,
-            label=f"cascading edge, failed {ordinal(max_len)}",
-        ),
-        Line2D(
-            [], [], color="#dadce0", lw=1.0, label="in service throughout (mask = 0)"
-        ),
-    ]
-    fig.legend(handles=handles, loc="lower center", ncol=4, fontsize=8, frameon=False)
-    fig.suptitle(
-        f"{GRID_TITLES[grid.name]}: initial outages and ground-truth explanation masks (edge numbers = blist rows)",
-        fontsize=11,
-    )
-    fig.tight_layout(rect=(0, 0.06, 1, 1))
-    path = out_dir / f"explanation_masks_{grid.name}.png"
-    fig.savefig(path, dpi=200)
-    plt.close(fig)
-    return path, examples
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--grids", nargs="+", default=GRIDS, choices=GRIDS)
     parser.add_argument("--data_root", default=str(PROJECT_ROOT / "dataset"))
     parser.add_argument("--out_dir", default=str(PROJECT_ROOT / "figures"))
-    parser.add_argument(
-        "--seed", type=int, default=0, help="seed for picking example graphs"
-    )
     parser.add_argument(
         "--stages",
         nargs="*",
@@ -534,14 +528,17 @@ def main():
         grids.append(load_grid(name, args.data_root))
         print(f"  {check_grid(grids[-1])}", flush=True)
     layouts = {g.name: grid_layout(g) for g in grids}
+    for g in grids:
+        bent, overlaps = check_layout(g, layouts[g.name])
+        print(
+            f"  {g.name} layout: {bent} edges bent around buses, {overlaps} edge-bus overlaps remaining"
+        )
+        assert overlaps == 0, (
+            f"{g.name}: {overlaps} edges still pass through a non-endpoint bus"
+        )
 
     print(plot_topologies(grids, layouts, out_dir))
     print(plot_operating_states(grids, layouts, out_dir))
-    for grid in grids:
-        path, examples = plot_explanations(
-            grid, layouts[grid.name], out_dir, np.random.default_rng(args.seed)
-        )
-        print(f"{path}  (graphs {examples})")
     for spec in args.stages:
         name, index = spec.split(":")
         grid = next((g for g in grids if g.name == name), None)
