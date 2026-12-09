@@ -1,5 +1,8 @@
 # keeping-the-lights-on
 
+[All model results](results/all_results.md) · [Performance figures and handoff](results/README.md#performance-figures)
+
+
 This project builds on [PowerGraph-Graph](https://github.com/PowerGraph-Datasets/PowerGraph-Graph) by Varbella et al. (*PowerGraph: A power grid benchmark dataset for graph neural networks*, [arXiv:2402.02827](https://arxiv.org/abs/2402.02827)), licensed under CC BY 4.0.
 
 ## PowerGraph-graph: Benchmarking GNN datasets for PowerGrids - graph-level tasks

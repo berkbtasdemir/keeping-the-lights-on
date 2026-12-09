@@ -1,5 +1,7 @@
 # Agaton’s handoff — predicting demand not served
 
+[All results in one table page](all_results.md) · [Comparison figures](#performance-figures)
+
 ## Insight and result for the post
 
 We hypothesized that averaging bus embeddings across a grid could hide an extreme flow on one surviving line. We combined PNA’s local aggregation with GPS attention and gave the prediction head direct access to the largest standardized line-flow magnitude. On IEEE24, adding this one scalar raised the hybrid’s mean batchwise R² from **0.1896 to 0.2360**. The peak-flow hybrid beat GCN, GAT, GIN and TransformerConv on both MSE and batchwise R² on **all five paired splits**. Plain GPS achieved the lowest mean MSE.
