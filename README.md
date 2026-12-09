@@ -138,6 +138,18 @@ model.eval()
 
 `--device cpu` is the verified default. CUDA/MPS are explicit options and require compatible hardware/operators; these execution paths have not been verified here. Small-graph CPU/GPU timings should be measured rather than assumed.
 
+## Cross-grid DNS regression
+
+Run from the repository root with the extracted PowerGraph data. The directory passed to `--data` contains one subdirectory per grid, e.g. `ieee24/ieee24/raw/`.
+
+```bash
+python code/train_cross_grid.py --data /path/to/dataset_cascades --holdout ieee118 --model pna_gps --peak-flow
+```
+
+Each hybrid layer combines edge-aware PNA messages with attention over the buses of the same graph. The optional readout feature is the maximum Euclidean magnitude of the two source-standardized flow channels across surviving lines. The released rating channel contains negative values, so we interpret this scalar as a flow outlier score. Omit `--peak-flow` for the ablation. The same runner accepts `gcn`, `gat`, `pna`, and `gps`. All use the same source-only normalization, max pooling, validation checkpoint rule, and whole-target metrics. Select a different split with `--seed`. CPU is the default. Colab GPU runtimes can request `--device cuda`.
+
+Checkpoints, splits, and per-scenario predictions are written under the ignored `runs/` directory. Use `--out-dir` to choose a fresh directory, including a mounted Google Drive folder in Colab.
+
 ## License
 
 This work is licensed under a CC BY 4.0 license.

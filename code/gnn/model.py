@@ -14,23 +14,15 @@ from torch_geometric.nn.pool import global_mean_pool, global_add_pool, global_ma
 
 
 def get_gnnNets(input_dim, output_dim, model_params, graph_regression):
-    if model_params["model_name"].lower() in [
-        "base",
-        "gcn",
-        "gat",
-        "gin",
-        "transformer",
-        "pna",
-        "gps",
-    ]:
-        GNNmodel = model_params["model_name"].upper()
-        return eval(GNNmodel)(
-            input_dim=input_dim, output_dim=output_dim, model_params=model_params, graph_regression=graph_regression
-        )
-    else:
-        raise ValueError(
-            f"GNN name should be gcn, gat, gin, transformer, pna or gps; got {model_params['model_name']}."
-        )
+    models = {
+        "gcn": GCN, "gat": GAT, "gin": GIN, "transformer": TRANSFORMER,
+        "pna": PNA, "gps": GPS, "pna_gps": PNA_GPS,
+        "base": GNN_basic,
+    }
+    name = model_params["model_name"].lower()
+    if name not in models:
+        raise ValueError(f"Unknown model {name!r}. Choose from {', '.join(models)}")
+    return models[name](input_dim, output_dim, model_params, graph_regression)
 
 
 def identity(x: torch.Tensor, batch: torch.Tensor):
@@ -472,6 +464,13 @@ class GPS(GNN_basic):
             graph_regression,
         )
 
+    def local_conv(self):
+        return GINEConv(nn=nn.Sequential(
+            nn.Linear(self.hidden_dim, self.hidden_dim),
+            nn.ReLU(),
+            nn.Linear(self.hidden_dim, self.hidden_dim),
+        ), edge_dim=self.edge_dim)
+
     def get_layers(self):
         if self.hidden_dim % self.heads != 0:
             raise ValueError(
@@ -481,14 +480,7 @@ class GPS(GNN_basic):
         self.node_encoder = nn.Linear(self.input_dim, self.hidden_dim)
         self.convs = nn.ModuleList()
         for l in range(self.num_layers):
-            local_mp = GINEConv(
-                nn=nn.Sequential(
-                    nn.Linear(self.hidden_dim, self.hidden_dim),
-                    nn.ReLU(),
-                    nn.Linear(self.hidden_dim, self.hidden_dim),
-                ),
-                edge_dim=self.edge_dim,
-            )
+            local_mp = self.local_conv()
             self.convs.append(
                 GPSConv(
                     self.hidden_dim,
@@ -519,3 +511,32 @@ class GPS(GNN_basic):
     def get_graph_rep(self, *args, **kwargs):
         _, _, _, _, batch = self._argsparse(*args, **kwargs)
         return self.readout_layer(self.get_emb(*args, **kwargs), batch)
+
+class PNA_GPS(GPS):
+    """GPS blocks with PNA local messages and optional peak standardized flow at readout."""
+    def __init__(self, input_dim, output_dim, model_params, graph_regression):
+        if 'degree_histogram' not in model_params:
+            raise ValueError("PNA-GPS requires a source-training degree histogram")
+        self.degree_histogram = torch.as_tensor(model_params['degree_histogram']).cpu()
+        self.use_peak = model_params.get('peak_flow', False)
+        super().__init__(input_dim, output_dim, model_params, graph_regression)
+        if self.use_peak:
+            first = self.mlps[0]
+            self.mlps[0] = nn.Linear(first.in_features + 1, first.out_features)
+
+    def local_conv(self):
+        return PNAConv(self.hidden_dim, self.hidden_dim, edge_dim=self.edge_dim,
+                       aggregators=['mean', 'std', 'max', 'min'],
+                       scalers=['identity', 'amplification', 'attenuation'],
+                       deg=self.degree_histogram)
+
+    def forward(self, *args, **kwargs):
+        pooled = self.get_graph_rep(*args, **kwargs)
+        if self.use_peak:
+            data = args[0] if len(args) == 1 else kwargs.get('data')
+            peak = getattr(data, 'peak_flow', None)
+            if peak is None:
+                raise ValueError("Supply peak_flow computed from standardized flow features")
+            pooled = torch.cat([pooled, peak.reshape(-1, 1)], dim=1)
+        self.logits = self.mlps(pooled)
+        return self.logits if self.graph_regression else F.log_softmax(self.logits, dim=-1)
