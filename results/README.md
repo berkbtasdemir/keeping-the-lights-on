@@ -23,6 +23,22 @@ We predicted the fraction of electricity demand left unserved after an outage. F
 
 The linked tables contain individual seeds and standard deviations for within-grid experiments, and MAE, whole-grid R² and positive-DNS MAE for transfer. The strongest supported hybrid claim is the paired IEEE24 result. These experiments did not measure classification performance or identify which lines caused a blackout.
 
+## Performance figures
+
+![Test MSE improvement relative to TransformerConv on five matched splits of each grid](figures/within_grid_mse.png)
+
+**Figure 1.** Relative test MSE on each matched split. Positive values indicate lower MSE than TransformerConv on that split. GPS and both hybrids improved on TransformerConv on all five IEEE24 splits. The UK and IEEE39 advantages varied by split. Diamonds average the five paired percentage changes; the tables above report absolute MSE.
+
+![IEEE24 batchwise test R² for eight models over five seeds](figures/ieee24_r2.png)
+
+**Figure 2.** Giving the hybrid direct access to peak flow increased its mean IEEE24 batchwise R² from 0.190 to 0.236. The feature-augmented hybrid beat all four benchmarks on each split. Plain GPS had the lowest mean MSE.
+
+![Whole-grid test MSE and positive-outage MAE on unseen IEEE118](figures/ieee118_transfer.png)
+
+**Figure 3.** On unseen IEEE118, GPS had the lowest MSE among the GNNs and PNA had the lowest MAE on positive-DNS scenarios. The always-zero reference achieved the lowest overall MSE. Each panel uses a logarithmic horizontal axis. Results cover one seed.
+
+Regenerate the PNGs from the committed tables with `python scripts/plot_results.py`.
+
 ## Reproducing the runs
 
-The repository includes the two training commands, dependency versions and tests. Supply the extracted PowerGraph data directory through `--data`. Local CPU runs were verified. The final Colab, blog, figures and explainability analysis belong to the team’s separate deliverables. [Within-grid command](../README.md#within-grid-benchmark-comparison) · [Cross-grid command](../README.md#cross-grid-dns-regression)
+The repository includes the two training commands, dependency versions and tests. Supply the extracted PowerGraph data directory through `--data`. Local CPU runs were verified. The final Colab, blog and explainability analysis belong to the team’s separate deliverables. [Within-grid command](../README.md#within-grid-benchmark-comparison) · [Cross-grid command](../README.md#cross-grid-dns-regression)
