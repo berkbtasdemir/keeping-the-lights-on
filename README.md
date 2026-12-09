@@ -1,5 +1,8 @@
 # keeping-the-lights-on
 
+[All model results](results/all_results.md) · [Performance figures and handoff](results/README.md#performance-figures)
+
+
 This project builds on [PowerGraph-Graph](https://github.com/PowerGraph-Datasets/PowerGraph-Graph) by Varbella et al. (*PowerGraph: A power grid benchmark dataset for graph neural networks*, [arXiv:2402.02827](https://arxiv.org/abs/2402.02827)), licensed under CC BY 4.0.
 
 ## PowerGraph-graph: Benchmarking GNN datasets for PowerGrids - graph-level tasks
@@ -137,6 +140,29 @@ model.eval()
 ```
 
 `--device cpu` is the verified default. CUDA/MPS are explicit options and require compatible hardware/operators; these execution paths have not been verified here. Small-graph CPU/GPU timings should be measured rather than assumed.
+
+## Within-grid benchmark comparison
+
+From the repository root, run the two hybrid variants with the original regression trainer:
+
+```bash
+python code/train_matched.py --data /path/to/dataset_cascades --grid ieee24 --model pna_gps
+python code/train_matched.py --data /path/to/dataset_cascades --grid ieee24 --model pna_gps --peak-flow
+```
+
+Use `--grid ieee39` or `--grid uk` for the other matched grids. The default runs five paired seeds and uses the upstream mean readout, raw features and targets, and batchwise metrics. The optional scalar uses only training-split normalization statistics. Completed seed results are reused.
+
+## Cross-grid DNS regression
+
+Run from the repository root with the extracted PowerGraph data. The directory passed to `--data` contains one subdirectory per grid, e.g. `ieee24/ieee24/raw/`.
+
+```bash
+python code/train_cross_grid.py --data /path/to/dataset_cascades --holdout ieee118 --model pna_gps --peak-flow
+```
+
+Each hybrid layer combines edge-aware PNA messages with attention over the buses of the same graph. The optional readout feature is the maximum Euclidean magnitude of the two source-standardized flow channels across surviving lines. The released rating channel contains negative values, so we interpret this scalar as a flow outlier score. Omit `--peak-flow` for the ablation. The same runner accepts the four benchmarks (`gcn`, `gat`, `gin`, `transformer`) and the original `pna` and `gps` methods. All use the same source-only normalization, max pooling, validation checkpoint rule, and whole-target metrics. Select a different split with `--seed`. CPU is the default. Colab GPU runtimes can request `--device cuda`.
+
+Checkpoints, splits, and per-scenario predictions are written under the ignored `runs/` directory. Use `--out-dir` to choose a fresh directory, including a mounted Google Drive folder in Colab.
 
 ## License
 
