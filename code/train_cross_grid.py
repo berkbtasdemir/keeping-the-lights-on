@@ -77,7 +77,7 @@ def save_json(path, data):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--model', choices=['gcn', 'gat', 'pna', 'gps', 'pna_gps', 'transformer'], required=True)
+    parser.add_argument('--model', choices=['gcn', 'gat', 'gin', 'pna', 'gps', 'pna_gps', 'transformer'], required=True)
     parser.add_argument('--holdout', choices=sorted(PowerGrid.names), default='ieee118')
     parser.add_argument('--data', type=Path, default=PROJECT_ROOT.parent / 'powergraph/dataset_cascades')
     parser.add_argument('--out-dir', type=Path, help='Fresh directory for this run and its predictions')

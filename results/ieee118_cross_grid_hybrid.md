@@ -8,12 +8,14 @@ A bus can be affected by flows on adjacent lines and by outages several hops awa
 
 ## Results
 
-R² is computed over the entire target grid. Positive-case MAE covers the 6,235 scenarios with DNS above zero. The four new runs and the two existing PNA/GPS runs used identical source split indices. All six prediction arrays matched the ordered raw target labels and reproduced the reported metrics.
+R² is computed over the entire target grid. Positive-case MAE covers the 6,235 scenarios with DNS above zero. All eight GNNs used identical source split indices. All eight prediction arrays matched the ordered raw target labels and reproduced the reported metrics.
 
 | Model | Test MSE ↓ | Test MAE ↓ | Whole-grid R² ↑ | Positive-case MAE ↓ |
 |---|---:|---:|---:|---:|
 | GCN | 0.000465494 | 0.021089 | −112.579 | 0.015446 |
 | GAT | 0.00748200 | 0.076408 | −1824.588 | 0.069444 |
+| GIN | 0.00728692 | 0.084948 | −1776.989 | 0.076529 |
+| TransformerConv | 0.00629289 | 0.062572 | −1534.447 | 0.058576 |
 | PNA | 0.0000185166 | 0.004033 | −3.518 | 0.002928 |
 | GPS | 0.0000131530 | 0.003296 | −2.209 | 0.003324 |
 | PNA–GPS | 0.00881132 | 0.092376 | −2148.937 | 0.112536 |
@@ -21,4 +23,4 @@ R² is computed over the entire target grid. Positive-case MAE covers the 6,235 
 | Constant source-training mean | 0.0000577623 | 0.007422 | −13.094 | 0.003343 |
 | Always zero | 0.00000419744 | 0.000315 | −0.024 | 0.006183 |
 
-The peak-flow feature reduced the hybrid's MSE by 21.8% in this run. Both hybrid variants systematically overpredicted demand lost. With peak flow, the mean prediction was 0.07451 against an observed mean of 0.000315. Plain GPS achieved the lowest MSE among the GNNs, and plain PNA achieved the lowest positive-case MAE. The zero predictor achieved the lowest overall MSE. This experiment covers one held-out topology and one seed.
+The peak-flow feature reduced the hybrid's MSE by 21.8% in this run. Both hybrid variants systematically overpredicted demand lost. With peak flow, the mean prediction was 0.07451 against an observed mean of 0.000315. Plain GPS and PNA both beat all four benchmark GNNs on MSE. GPS achieved the lowest MSE among the GNNs, and plain PNA achieved the lowest positive-case MAE. The zero predictor achieved the lowest overall MSE. This experiment covers one held-out topology and one seed.
